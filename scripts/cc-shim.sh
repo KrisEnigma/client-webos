@@ -22,13 +22,27 @@ SYSROOT="$NDK_DIR/arm-webos-linux-gnueabi/sysroot"
 # SDK's 6.0.30 has never had. SDL reports that as "Failed to load webOS libraries".
 # Static keeps one binary correct on every firmware: our C++ runtime is ours, the TV's
 # stays the TV's. Nothing C++ crosses the boundary — SDL, NDL and Luna are all C.
+# Host library paths rustc adds (-L /usr/local/lib) are unsafe for the cross
+# wrapper to see, and useless in an armv7 link besides: drop them.
 n=$#
-for arg in "$@"; do
+while [ "$n" -gt 0 ]; do
+    arg=$1
+    shift
+    n=$((n - 1))
     case "$arg" in
     -lstdc++) set -- "$@" "$SYSROOT/usr/lib/libstdc++.a" ;;
+    -L/usr/local/lib | -L/usr/lib | -L/lib) ;;
+    -L)
+        next=$1
+        shift
+        n=$((n - 1))
+        case "$next" in
+        /usr/local/lib | /usr/lib | /lib) ;;
+        *) set -- "$@" "$arg" "$next" ;;
+        esac
+        ;;
     *) set -- "$@" "$arg" ;;
     esac
 done
-shift "$n"
 
 exec "$NDK_DIR/bin/arm-webos-linux-gnueabi-gcc" --sysroot="$SYSROOT" "$@"
