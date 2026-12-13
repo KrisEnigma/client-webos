@@ -308,16 +308,16 @@ fn dial(params: &ConnectParams, negotiated: &Negotiated) -> Result<NativeClient>
         video_codecs: negotiated.video_codecs,
         preferred_codec: negotiated.preferred_codec,
         display_hdr: negotiated.display_hdr,
-        // See `store::Settings::cursor_capture` for the on/off split.
-        client_caps: (if params.cursor_capture {
-            0
-        } else {
-            quic::CLIENT_CAP_CURSOR
-        }) | if params.pad_audio_caps != 0 {
-            quic::CLIENT_CAP_PAD_AUDIO
-        } else {
-            0
-        },
+        // Both mouse modes: the host forwards its cursor instead of compositing it,
+        // and `stream::host_cursor` decides what draws locally — compositing in
+        // Capture too left a second, lagging cursor beside the TV's arrow on
+        // webOS 24+ TVs, whose arrow cannot be hidden.
+        client_caps: quic::CLIENT_CAP_CURSOR
+            | if params.pad_audio_caps != 0 {
+                quic::CLIENT_CAP_PAD_AUDIO
+            } else {
+                0
+            },
         // NDL takes complete AUs, so `frame_parts` stays off.
         // The stream loop reloads NDL on a frame in a new format (`Connected::tend_media`).
         rebuilds_decoder: true,

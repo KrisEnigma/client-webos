@@ -1,12 +1,14 @@
 //! The host's forwarded cursor (shape + per-frame state), drawn on the stream
-//! overlay in Desktop mode while the host pointer is driven by something the
-//! TV cannot draw: a grabbed HID mouse (which starves the compositor), or a
-//! pointer moved outside this client entirely — a LAN trackpad writing to
-//! the host directly ([`external_pointer`]). The Magic Remote still draws
-//! the TV's own arrow; local SDL motion turns this back off.
+//! overlay in either mouse mode while the TV's arrow cannot be the cursor:
+//! a grabbed HID mouse (which starves the compositor), a pointer moved
+//! outside this client (a LAN trackpad on the host, [`external_pointer`]),
+//! or a captured Magic Remote on a TV that takes a hidden cursor — there
+//! the arrow is gone and the forwarded cursor is the only one left. Where
+//! the arrow stays visible, it stays the cursor and this stands down.
 //!
-//! The render stays with the client: Desktop sessions negotiate it at connect,
-//! Capture never advertises the cap, and nothing flips the host to composite.
+//! The render stays with the client in both modes: the cap is advertised
+//! unconditionally at connect, the host excludes its pointer and forwards
+//! it, and nothing flips it back to compositing a second copy in the video.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -172,6 +174,14 @@ fn raster(shape: &CursorShape) -> Option<Image> {
     skia_safe::images::raster_from_data(&info, Data::new_copy(&shape.rgba), row_bytes)
 }
 
+/// Whether the forwarded cursor draws locally this tick. `hid_active` gates
+/// everything (the dialog, the dial and focus loss hand the pointer to the
+/// TV's arrow). A captured remote on a TV that hides its arrow draws too:
+/// there the arrow is gone, so the forwarded cursor is the only one left.
+pub(super) fn local_draw(hid_active: bool, hid_drives: bool, external: bool, captured: bool, may_hide: bool) -> bool {
+    hid_active && (hid_drives || external || (captured && may_hide))
+}
+
 /// Whether the host pointer's last move had no local cause: it changed after
 /// [`ECHO_WINDOW`] past the last forwarded local motion (its own echo lands
 /// within a round trip), or there never was local motion at all.
@@ -302,5 +312,21 @@ mod tests {
             !external_pointer(Some(local + Duration::from_millis(300)), Some(local)),
             "local motion after the last host change: the remote has the pointer"
         );
+    }
+
+    #[test]
+    fn local_draw_follows_who_drives() {
+        // Desktop + Magic Remote: the TV's arrow, nothing drawn locally.
+        assert!(!local_draw(true, false, false, false, true));
+        assert!(local_draw(true, false, true, false, true), "external pointer draws");
+        // Capture + remote on webOS 24+: the arrow stays, no second cursor.
+        assert!(!local_draw(true, false, false, true, false));
+        // Capture where the arrow hides: the forwarded cursor is the only one left.
+        assert!(local_draw(true, false, false, true, true));
+        assert!(
+            local_draw(true, true, false, false, false),
+            "a HID mouse draws in either mode"
+        );
+        assert!(!local_draw(false, true, true, true, true), "inactive gates everything");
     }
 }

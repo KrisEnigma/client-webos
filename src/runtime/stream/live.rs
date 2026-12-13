@@ -641,13 +641,15 @@ impl Stream {
             hid.set_active(hid_active);
         }
         self.input_suspended = self.disconnect.is_open();
-        // Desktop mode aims with the TV's arrow, which never draws for a mouse node the reader
-        // holds, so the host's forwarded cursor is drawn locally while one drives the host —
-        // and likewise while the pointer moves externally (a LAN trackpad on the host, which
-        // no local device ever reports). The render never flips to the host: Desktop
-        // negotiated client-draws at connect, and a mid-stream flip to host-composited was
-        // leaving some hosts with no cursor at all. Keyed to the mouse, not the grab: each
-        // hand-over to the host re-centres a Linux host's pointer.
+        // The host's forwarded cursor draws locally only while the TV's arrow cannot be
+        // the cursor (`host_cursor::local_draw`): a grabbed HID mouse starves the
+        // compositor, an external pointer (a LAN trackpad on the host) has no local
+        // device at all, and a captured remote has no arrow where the TV hides it.
+        // The render never flips to the host: both modes negotiated client-draws at
+        // connect, and a mid-stream flip to host-composited was leaving some hosts
+        // with no cursor at all — and in Capture a second one beside the arrow.
+        // Keyed to the mouse, not the grab: each hand-over to the host re-centres a
+        // Linux host's pointer.
         let hid_mouse = self
             .hid
             .as_ref()
@@ -657,7 +659,13 @@ impl Stream {
             self.cursor.set(want_captured, hid_drives, cx.window);
             self.cursor.flush(cx.window, events);
         }
-        self.hud.pump_cursor(cx, !cx.settings.cursor_capture(), hid_drives);
+        self.hud.pump_cursor(
+            cx,
+            hid_active,
+            hid_drives,
+            cx.settings.cursor_capture(),
+            cursor::can_hide(),
+        );
     }
 
     /// The stop dialog's own frame. `Continue(true)` while it has one on screen, which the

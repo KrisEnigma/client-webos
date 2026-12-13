@@ -142,14 +142,25 @@ impl Hud {
         self.last = None;
     }
 
-    /// Feed the forwarded host cursor: drained every tick, drawn in Desktop mode while a
-    /// HID mouse drives the host or the pointer moves externally (`desktop` off, Capture,
-    /// keeps the host-composited cursor in the video). A cursor that stopped being shown
-    /// owes one clearing frame.
-    pub(super) fn pump_cursor(&mut self, cx: &Cx<'_>, desktop: bool, hid_drives: bool) {
+    /// Feed the forwarded host cursor: drained every tick, drawn locally only while the
+    /// TV's arrow cannot be the cursor (`host_cursor::local_draw`). A cursor that stopped
+    /// being shown owes one clearing frame.
+    pub(super) fn pump_cursor(
+        &mut self,
+        cx: &Cx<'_>,
+        hid_active: bool,
+        hid_drives: bool,
+        captured: bool,
+        may_hide: bool,
+    ) {
         self.cursor.pump(&cx.connected.client);
-        self.cursor
-            .set_enabled(desktop && (hid_drives || self.cursor.external_active()));
+        self.cursor.set_enabled(super::host_cursor::local_draw(
+            hid_active,
+            hid_drives,
+            self.cursor.external_active(),
+            captured,
+            may_hide,
+        ));
         if self.cursor.visual().is_none() && self.cursor.was_drawn() {
             self.redraw_now();
         }
