@@ -142,15 +142,23 @@ impl Hud {
         self.last = None;
     }
 
-    /// Feed the forwarded host cursor: drained every tick, drawn only while a HID mouse
-    /// drives the host in Desktop mode (`desktop` off, Capture, keeps the host-composited
-    /// cursor in the video). A cursor that stopped being shown owes one clearing frame.
+    /// Feed the forwarded host cursor: drained every tick, drawn in Desktop mode while a
+    /// HID mouse drives the host or the pointer moves externally (`desktop` off, Capture,
+    /// keeps the host-composited cursor in the video). A cursor that stopped being shown
+    /// owes one clearing frame.
     pub(super) fn pump_cursor(&mut self, cx: &Cx<'_>, desktop: bool, hid_drives: bool) {
-        self.cursor.set_enabled(desktop && hid_drives);
         self.cursor.pump(&cx.connected.client);
+        self.cursor
+            .set_enabled(desktop && (hid_drives || self.cursor.external_active()));
         if self.cursor.visual().is_none() && self.cursor.was_drawn() {
             self.redraw_now();
         }
+    }
+
+    /// Forwarded SDL pointer motion: the TV's arrow is driving, so the forwarded
+    /// cursor must stand down until an external move earns it back.
+    pub(super) fn note_local_motion(&mut self) {
+        self.cursor.note_local_motion();
     }
 
     /// Connection-issue toast, once per hold that outlasts [`HOLD_TOAST_AFTER`] — the same

@@ -642,11 +642,12 @@ impl Stream {
         }
         self.input_suspended = self.disconnect.is_open();
         // Desktop mode aims with the TV's arrow, which never draws for a mouse node the reader
-        // holds, so the host's forwarded cursor is drawn locally while one is plugged in. The
-        // render never flips to the host: Desktop negotiated client-draws at connect, and a
-        // mid-stream flip to host-composited was leaving some hosts with no cursor at all.
-        // Keyed to the mouse, not the grab: each hand-over to the host re-centres a Linux
-        // host's pointer.
+        // holds, so the host's forwarded cursor is drawn locally while one drives the host —
+        // and likewise while the pointer moves externally (a LAN trackpad on the host, which
+        // no local device ever reports). The render never flips to the host: Desktop
+        // negotiated client-draws at connect, and a mid-stream flip to host-composited was
+        // leaving some hosts with no cursor at all. Keyed to the mouse, not the grab: each
+        // hand-over to the host re-centres a Linux host's pointer.
         let hid_mouse = self
             .hid
             .as_ref()

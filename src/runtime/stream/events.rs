@@ -245,6 +245,8 @@ impl Stream {
                     } else {
                         mouse::move_event(x, y, cx.display.0, cx.display.1)
                     };
+                    // The TV's arrow owns the pointer now (`host_cursor` stands down).
+                    self.hud.note_local_motion();
                     cx.connected.send_input(&ev);
                 }
             }

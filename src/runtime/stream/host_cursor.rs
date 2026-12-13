@@ -1,13 +1,15 @@
 //! The host's forwarded cursor (shape + per-frame state), drawn on the stream
-//! overlay while a grabbed HID mouse drives the host in Desktop mode.
+//! overlay in Desktop mode while the host pointer is driven by something the
+//! TV cannot draw: a grabbed HID mouse (which starves the compositor), or a
+//! pointer moved outside this client entirely — a LAN trackpad writing to
+//! the host directly ([`external_pointer`]). The Magic Remote still draws
+//! the TV's own arrow; local SDL motion turns this back off.
 //!
-//! A grabbed mouse node starves the compositor, so the TV's arrow can never
-//! follow it; the host's own position reports are the only cursor left to show.
 //! The render stays with the client: Desktop sessions negotiate it at connect,
 //! Capture never advertises the cap, and nothing flips the host to composite.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pf_console_ui::theme;
 use punktfunk_core::client::NativeClient;
@@ -18,6 +20,10 @@ use crate::runtime::overlay;
 
 /// Stops a runaway host from growing the cache without bound; live shapes re-arrive by serial.
 const SHAPE_CACHE_MAX: usize = 64;
+
+/// How long after the last local motion a host-side move still reads as the echo of it
+/// (a LAN round trip is far below this; an external pointer keeps moving well past it).
+const ECHO_WINDOW: Duration = Duration::from_millis(250);
 
 /// What is on screen this tick, in host frame pixels: shape serial + hotspot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,9 +46,13 @@ struct Shape {
 pub(super) struct HostCursor {
     shapes: HashMap<u32, Shape>,
     state: Option<CursorState>,
-    /// Local drawing is on only while a HID mouse drives the host in Desktop mode.
+    /// Local drawing is on only while a HID mouse drives the host, or the host
+    /// pointer moves externally — see [`external_pointer`].
     enabled: bool,
     drawn: Option<Visual>,
+    /// Last forwarded local (SDL) motion, and last host-side position change.
+    last_local_motion: Option<Instant>,
+    last_state_change: Option<Instant>,
 }
 
 impl HostCursor {
@@ -50,9 +60,16 @@ impl HostCursor {
         Self::default()
     }
 
-    /// Whether a HID mouse currently drives the host (Desktop only; see the module docs).
+    /// Whether a HID mouse currently drives the host, or the host pointer is
+    /// being moved externally (Desktop only; see the module docs).
     pub(super) fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
+    }
+
+    /// Forwarded local pointer motion (the Magic Remote via SDL): the TV's arrow
+    /// drives then, so an external move has to re-earn the local draw.
+    pub(super) fn note_local_motion(&mut self) {
+        self.last_local_motion = Some(Instant::now());
     }
 
     /// Drain the client cursor channel: shapes into the cache, state latest-wins.
@@ -63,9 +80,18 @@ impl HostCursor {
         while let Ok(shape) = client.next_cursor_shape(Duration::ZERO) {
             self.insert(&shape);
         }
+        let before = self.state.map(|s| (s.x, s.y));
         while let Ok(state) = client.next_cursor_state(Duration::ZERO) {
             self.state = Some(state);
         }
+        if self.state.is_some_and(|s| before != Some((s.x, s.y))) {
+            self.last_state_change = Some(Instant::now());
+        }
+    }
+
+    /// The host pointer moved without a local cause — a LAN trackpad on the host.
+    pub(super) fn external_active(&self) -> bool {
+        external_pointer(self.last_local_motion, self.last_state_change)
     }
 
     fn insert(&mut self, shape: &CursorShape) {
@@ -144,6 +170,19 @@ fn raster(shape: &CursorShape) -> Option<Image> {
     );
     let row_bytes = usize::from(shape.w) * 4;
     skia_safe::images::raster_from_data(&info, Data::new_copy(&shape.rgba), row_bytes)
+}
+
+/// Whether the host pointer's last move had no local cause: it changed after
+/// [`ECHO_WINDOW`] past the last forwarded local motion (its own echo lands
+/// within a round trip), or there never was local motion at all.
+fn external_pointer(last_local_motion: Option<Instant>, last_state_change: Option<Instant>) -> bool {
+    let Some(changed) = last_state_change else {
+        return false;
+    };
+    match last_local_motion {
+        None => true,
+        Some(local) => changed.checked_duration_since(local).is_some_and(|d| d > ECHO_WINDOW),
+    }
 }
 
 /// Panel-space rect of the shape bitmap: the hotspot lands where the state puts it,
@@ -239,5 +278,29 @@ mod tests {
         assert!(cursor.changed(Visual { x: 11, ..visual }));
         cursor.state = Some(CursorState { flags: 0, ..state });
         assert_eq!(cursor.visual(), None, "host hid its pointer");
+    }
+
+    #[test]
+    fn external_pointer_ignores_the_echo_of_local_motion() {
+        let local = Instant::now();
+        assert!(!external_pointer(None, None));
+        assert!(!external_pointer(Some(local), None));
+        assert!(
+            external_pointer(None, Some(local)),
+            "no local motion ever: external by definition"
+        );
+        assert!(!external_pointer(Some(local), Some(local)), "same instant: the echo");
+        assert!(
+            !external_pointer(Some(local), Some(local + Duration::from_millis(50))),
+            "a LAN round trip later is still the echo"
+        );
+        assert!(
+            external_pointer(Some(local), Some(local + Duration::from_millis(300))),
+            "well past the echo window: something else moved it"
+        );
+        assert!(
+            !external_pointer(Some(local + Duration::from_millis(300)), Some(local)),
+            "local motion after the last host change: the remote has the pointer"
+        );
     }
 }
