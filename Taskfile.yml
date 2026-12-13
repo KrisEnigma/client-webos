@@ -24,7 +24,7 @@ includes:
       RUST_IMAGE: '{{.RUST_IMAGE}}'
 
 vars:
-  APP_ID: io.unom.punktfunk.client-webos
+  APP_ID: com.krisenigma.punktfunk-webos
   TV_DEVICE: webos-tv
   SSH_KEY: '{{.SSH_KEY | default "$HOME/.ssh/id_rsa"}}'
   NDK_DIR: .toolchains/arm-webos-linux-gnueabi_sdk-buildroot

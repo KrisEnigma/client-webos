@@ -1,10 +1,10 @@
 {
-    "id": "io.unom.punktfunk.client-webos",
+    "id": "com.krisenigma.punktfunk-webos",
     "version": "0.0.1",
-    "vendor": "unom.io",
+    "vendor": "krisenigma",
     "type": "native",
     "main": "bin/punktfunk-webos",
-    "title": "Punktfunk",
+    "title": "Punktfunk Fork",
     "icon": "icon.png",
     "iconColor": "#1c1530",
     "largeIcon": "icon_large.png",
