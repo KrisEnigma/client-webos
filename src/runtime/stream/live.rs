@@ -188,7 +188,6 @@ impl App {
             cursor,
             hid,
             hid_device_seen: false,
-            host_draws_cursor: false,
             remote_gate: RemoteGate::default(),
             remote_keys: RemoteKeys::default(),
             buttons: mouse::RemoteButtons::default(),
@@ -622,8 +621,9 @@ impl Stream {
         self.hud.note_launch(cx.connected.client.launch_outcome());
     }
 
-    /// Pointer capture and the HID grab follow the dialog, the dial and focus. Who draws the
-    /// pointer follows the HID mouse: while one drives the host, the TV's arrow hides.
+    /// Pointer capture and the HID grab follow the dialog, the dial and focus. While a HID
+    /// mouse drives the host, the TV's arrow hides and the host's forwarded cursor is drawn
+    /// locally instead (`host_cursor`).
     fn sync_capture(&mut self, cx: &Cx<'_>, events: &sdl3::EventPump) {
         // The dialog is navigated with the Magic Remote's pointer, so a captured stream
         // must hand the pointer back while it's up — hidden/relative there'd be nothing
@@ -642,24 +642,21 @@ impl Stream {
         }
         self.input_suspended = self.disconnect.is_open();
         // Desktop mode aims with the TV's arrow, which never draws for a mouse node the reader
-        // holds, so the host draws its own while one is plugged in. Keyed to the mouse, not the
-        // grab: each hand-over to the host re-centres a Linux host's pointer.
-        let host_draws = self
+        // holds, so the host's forwarded cursor is drawn locally while one is plugged in. The
+        // render never flips to the host: Desktop negotiated client-draws at connect, and a
+        // mid-stream flip to host-composited was leaving some hosts with no cursor at all.
+        // Keyed to the mouse, not the grab: each hand-over to the host re-centres a Linux
+        // host's pointer.
+        let hid_mouse = self
             .hid
             .as_ref()
             .is_some_and(crate::platform::webos::evdev::HidInput::has_mouse);
-        let hid_drives = hid_active && host_draws;
+        let hid_drives = hid_active && hid_mouse;
         if want_captured != self.cursor.is_captured() || hid_drives != self.cursor.hid_drives() {
             self.cursor.set(want_captured, hid_drives, cx.window);
             self.cursor.flush(cx.window, events);
         }
-        if host_draws != self.host_draws_cursor
-            && cx.connected.client.host_caps() & punktfunk_core::quic::HOST_CAP_CURSOR != 0
-            && cx.connected.client.set_cursor_render(!host_draws).is_ok()
-        {
-            tracing::info!(host_draws, "host cursor render handed over");
-            self.host_draws_cursor = host_draws;
-        }
+        self.hud.pump_cursor(cx, !cx.settings.cursor_capture(), hid_drives);
     }
 
     /// The stop dialog's own frame. `Continue(true)` while it has one on screen, which the

@@ -61,6 +61,9 @@ pub(super) struct Hud {
     log_rows: overlay::LogRows,
     ring_drawn: u64,
     ring_drawn_at: Instant,
+    /// The host's forwarded cursor, drawn here while a HID mouse drives the host.
+    cursor: super::host_cursor::HostCursor,
+    cursor_drawn_at: Option<Instant>,
 }
 
 impl Hud {
@@ -108,6 +111,8 @@ impl Hud {
             log_rows: overlay::LogRows::default(),
             ring_drawn: 0,
             ring_drawn_at: Instant::now(),
+            cursor: super::host_cursor::HostCursor::new(),
+            cursor_drawn_at: None,
         }
     }
 
@@ -135,6 +140,17 @@ impl Hud {
     /// Draw on the next tick rather than at the cadence.
     pub(super) fn redraw_now(&mut self) {
         self.last = None;
+    }
+
+    /// Feed the forwarded host cursor: drained every tick, drawn only while a HID mouse
+    /// drives the host in Desktop mode (`desktop` off, Capture, keeps the host-composited
+    /// cursor in the video). A cursor that stopped being shown owes one clearing frame.
+    pub(super) fn pump_cursor(&mut self, cx: &Cx<'_>, desktop: bool, hid_drives: bool) {
+        self.cursor.set_enabled(desktop && hid_drives);
+        self.cursor.pump(&cx.connected.client);
+        if self.cursor.visual().is_none() && self.cursor.was_drawn() {
+            self.redraw_now();
+        }
     }
 
     /// Connection-issue toast, once per hold that outlasts [`HOLD_TOAST_AFTER`] — the same
@@ -201,7 +217,13 @@ impl Hud {
         let log_overlay_on = log_overlay_state() != LogOverlayState::Off;
         let ring_damage = ring.damage();
         let ring_visible = ring_damage != 0;
-        let active = stats_alpha.is_some() || log_overlay_on || notif_active || ring_visible || hint_frame.is_some();
+        let cursor_visual = self.cursor.visual();
+        let active = stats_alpha.is_some()
+            || log_overlay_on
+            || notif_active
+            || ring_visible
+            || hint_frame.is_some()
+            || cursor_visual.is_some();
         if self.was_active && !active {
             // Nothing else clears this window when the last overlay disappears.
             // A wipe that could not draw stays owed, so the next tick tries it again.
@@ -217,8 +239,18 @@ impl Hud {
             Duration::from_millis(500)
         };
         let ring_due = ring_visible && ring_damage != self.ring_drawn && self.ring_drawn_at.elapsed() >= RING_FRAME;
-        if !(active && !dialog_shown && (ring_due || self.last.is_none_or(|t| t.elapsed() >= redraw_interval))) {
+        // The forwarded cursor moves at mouse rate; like the ring it redraws on change alone,
+        // capped at the ring's cadence, never at the stats interval.
+        let cursor_due = cursor_visual.is_some_and(|v| self.cursor.changed(v))
+            && self.cursor_drawn_at.is_none_or(|t| t.elapsed() >= RING_FRAME);
+        if !(active
+            && !dialog_shown
+            && (ring_due || cursor_due || self.last.is_none_or(|t| t.elapsed() >= redraw_interval)))
+        {
             return;
+        }
+        if cursor_due {
+            self.cursor_drawn_at = Some(Instant::now());
         }
         self.last = Some(Instant::now());
         let ring_dt = self.ring_drawn_at.elapsed().as_secs_f64();
@@ -236,6 +268,11 @@ impl Hud {
         let exit_hint = hint_frame.map(|alpha| (exit_hint_text(cx.pads), alpha));
         let (lines, tier, corner, scale) = (&self.lines, self.tier, self.corner, self.scale);
         let log_rows = &mut self.log_rows;
+        let cursor = &mut self.cursor;
+        let frame_size = {
+            let m = cx.connected.client.mode();
+            (m.width, m.height)
+        };
         let notif_frame = if notif_active { self.notif.frame() } else { None };
         let frame = overlay::frame(
             cx.gl,
@@ -259,6 +296,9 @@ impl Hud {
                 }
                 if ring_visible {
                     ring.render(f.canvas, f.ui, f.w as u32, f.h as u32, f.k, f.fonts, ring_dt);
+                }
+                if let Some(visual) = cursor_visual {
+                    cursor.draw(f, visual, frame_size);
                 }
             },
         );

@@ -165,8 +165,9 @@ fn hides_on(webos_major: Option<u32>) -> bool {
 }
 
 /// Capture hides the arrow, and so does a HID mouse driving the host in either cursor mode, where
-/// the host draws its own pointer. Never on a TV that can't take a hidden cursor ([`can_hide`]):
-/// a mouse does not stop the Magic Remote from moving under the hidden arrow.
+/// the client draws the host's forwarded pointer locally (`stream::host_cursor`). Never on a TV
+/// that can't take a hidden cursor ([`can_hide`]): a mouse does not stop the Magic Remote from
+/// moving under the hidden arrow.
 fn hides(captured: bool, hid_drives: bool, may_hide: bool) -> bool {
     may_hide && (captured || hid_drives)
 }
