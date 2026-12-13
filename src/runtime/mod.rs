@@ -185,7 +185,6 @@ fn spawn_connect(
                     codec: settings.codec_pref(),
                     compositor: CompositorPref::from_name(&settings.compositor).unwrap_or(CompositorPref::Auto),
                     gamepad_type: settings.gamepad_type(),
-                    cursor_capture: settings.cursor_capture(),
                     // `true` deliberately, whatever is attached right now: this is the SESSION-level
                     // cap, and the host advertises `HOST_CAP_PAD_AUDIO` only in reply to it. A pad
                     // plugged in later re-declares per-pad through `set_pad_audio_caps`, but only

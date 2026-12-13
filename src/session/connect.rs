@@ -188,7 +188,6 @@ pub struct ConnectParams {
     /// Advisory: the host falls back to its own default when this one is unavailable.
     pub compositor: CompositorPref,
     pub gamepad_type: GamepadType,
-    pub cursor_capture: bool,
     /// Pad-audio render bits (`session::pad_audio::CAP_*`); non-zero advertises
     /// `CLIENT_CAP_PAD_AUDIO`. The per-pad declaration rides the arrival, not the handshake.
     pub pad_audio_caps: u8,
